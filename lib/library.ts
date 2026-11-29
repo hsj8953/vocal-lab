@@ -12,10 +12,25 @@ export interface LibFile {
   blob: Blob
 }
 
+export interface SongPrefs {
+  fx: Record<string, unknown>
+  fxPreset: string
+  tuneTouched: boolean
+  master: string
+  masterMatched: boolean
+  speed: number
+  duetOn: boolean
+  volume: number
+  takeVolume: number
+  guideVolume: number
+}
+
 export interface LibSettings {
   keyShift: number
   /** MR을 손으로 밀었을 때의 오프셋(ms) */
   mrOffsetMs?: number
+  /** 곡마다 마지막에 쓴 설정 (효과·마스터링·배속·볼륨·듀엣) */
+  prefs?: SongPrefs
   /** 듀엣 모드 파트 */
   duet?: { style: 'section' | 'phrase' | 'chorus'; parts: { t0: number; t1: number; who: 'orig' | 'me' | 'both' }[] }
 }

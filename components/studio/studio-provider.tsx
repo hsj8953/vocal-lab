@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import * as engine from '@/lib/engine'
 import { partAt } from '@/lib/duet'
 import * as tabSession from '@/lib/tab-session'
+import * as library from '@/lib/library'
 import type { FitInfo, Player, RangeSummary } from '@/lib/engine'
 import { createActions, type Actions } from './studio-actions'
 import { createInitialState, createLive, type Live, type StudioState } from './studio-types'
@@ -362,6 +363,29 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       /* 무시 */
     }
   }, [s.guideVolume, s.micGain, s.micMonitor, s.micMonitorReverb, s.userRange, s.syncMs, s.micLatencyMs, s.notation, s.volume, s.analysis.sensitivity, s.analysis.splitSyllables, s.analysis.autofill, s.analysis.pitchModel, s.analysis.crepeModel, s.analysis.separate, s.fx, s.fxPreset, s.showOrigLine, s.origLineAlways])
+
+  /* 곡마다 마지막 설정 저장 (효과·마스터링·배속·볼륨·듀엣) — 곡을 여는 중에는 저장하지 않는다 */
+  useEffect(() => {
+    const id = s.librarySongId
+    if (!id || !s.project.real || s.libraryOpening) return
+    const t = setTimeout(() => {
+      const prefs: library.SongPrefs = {
+        fx: { ...s.fx, tuneSkip: [] },
+        fxPreset: s.fxPreset,
+        tuneTouched: s.tuneTouched,
+        master: s.master.preset,
+        masterMatched: s.master.matched,
+        speed: s.speed,
+        duetOn: s.duet.on,
+        volume: s.volume,
+        takeVolume: s.takeVolume,
+        guideVolume: s.guideVolume,
+      }
+      void library.patchSong(id, (x) => ({ ...x, settings: { ...x.settings, prefs } }))
+    }, 800)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.librarySongId, s.libraryOpening, s.fx, s.fxPreset, s.tuneTouched, s.master.preset, s.master.matched, s.speed, s.duet.on, s.volume, s.takeVolume, s.guideVolume])
 
   /* 마스터링: 켜져 있으면 효과·볼륨·녹음이 바뀔 때 음량을 다시 잰다 */
   useEffect(() => {

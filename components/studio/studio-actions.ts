@@ -12,7 +12,7 @@ import * as takesDb from '@/lib/takes'
 import { autoParts, myNotes, partAt, setPartWho, type DuetStyle, type DuetWho } from '@/lib/duet'
 import { createMasterChain, masterInfo, measureLufs, type MasterChain, type MasterPreset } from '@/lib/mastering'
 import { fillFromCurve } from '@/lib/note-check'
-import { FX_PRESETS, createVocalChain, layerGains, pitchCurve, renderKey, renderLayers, encodeWav, type FxParams, type RenderedLayers, type VocalChain } from '@/lib/vocal-fx'
+import { FX_OFF, FX_PRESETS, createVocalChain, layerGains, pitchCurve, renderKey, renderLayers, encodeWav, type FxParams, type RenderedLayers, type VocalChain } from '@/lib/vocal-fx'
 import type { LyricLine, Lyrics } from './studio-types'
 import type { Notation } from '@/lib/music'
 import {
@@ -480,9 +480,31 @@ export function createActions(env: ActionEnv) {
     fxTimer = setTimeout(() => void applyFx(sRef.current.fx), 350)
   }
 
+  const TUNE_KEYS = ['tune', 'tuneMode', 'tuneSpeed', 'tuneOnlyOff', 'tuneFlatten', 'tuneSkip'] as const
   const setFxPreset = (id: string) => {
     const pr = FX_PRESETS.find((x) => x.id === id)
-    if (pr) setFx({ ...pr.fx }, id)
+    if (!pr) return
+    const fx = { ...pr.fx }
+    // 튜닝을 직접 맞춰 뒀으면 프리셋을 바꿔도 튜닝은 그대로 둔다
+    if (sRef.current.tuneTouched) for (const k of TUNE_KEYS) (fx as Record<string, unknown>)[k] = sRef.current.fx[k]
+    setFx(fx, id)
+  }
+  /** 튜닝 슬라이더·스위치로 바꿀 때 — 직접 맞췄다고 기억한다 */
+  const setTune = (patch: Partial<FxParams>) => {
+    if (!sRef.current.tuneTouched) {
+      sRef.current = { ...sRef.current, tuneTouched: true }
+      set({ tuneTouched: true })
+    }
+    setFx(patch, sRef.current.fxPreset)
+  }
+  /** 직접 맞춘 튜닝을 버리고 지금 프리셋의 튜닝으로 */
+  const usePresetTune = () => {
+    sRef.current = { ...sRef.current, tuneTouched: false }
+    set({ tuneTouched: false })
+    const pr = FX_PRESETS.find((x) => x.id === sRef.current.fxPreset) ?? FX_PRESETS[0]
+    const patch: Partial<FxParams> = {}
+    for (const k of TUNE_KEYS) (patch as Record<string, unknown>)[k] = pr.fx[k]
+    setFx(patch, sRef.current.fxPreset)
   }
 
   const setFxCompare = (fxCompare: 'tuned' | 'raw') => {
@@ -690,7 +712,7 @@ export function createActions(env: ActionEnv) {
   }
   const toggleTuneSkip = (key: number) => {
     const cur = sRef.current.fx.tuneSkip ?? []
-    setFx({ tuneSkip: cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key] }, sRef.current.fxPreset)
+    setTune({ tuneSkip: cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key] })
   }
 
   /* 녹음 다시 보기: 스튜디오 화면에서 내 목소리를 들으며 그때 그린 선을 다시 본다 */
@@ -1035,8 +1057,39 @@ export function createActions(env: ActionEnv) {
       set({ inputs, lyrics: null })
       if (inputs.lyrics?.file) await loadLyrics(inputs.lyrics.file, true)
       if (!(await analyze(true))) return false
-      set({ keyShift: clamp(song.settings.keyShift ?? 0, -7, 7), librarySongId: id, duet: { on: false, style: song.settings.duet?.style ?? 'section', parts: song.settings.duet?.parts ?? [] } })
-      sRef.current = { ...sRef.current, librarySongId: id }
+      // 이 곡에서 마지막에 쓴 설정(효과·마스터링·볼륨)을 되돌린다
+      const pf = song.settings.prefs
+      const prefPatch: Partial<StudioState> = pf
+        ? {
+            fx: { ...FX_OFF, ...(pf.fx as Partial<FxParams>), tuneSkip: [] },
+            fxPreset: pf.fxPreset,
+            tuneTouched: pf.tuneTouched,
+            volume: pf.volume,
+            takeVolume: pf.takeVolume,
+            guideVolume: pf.guideVolume,
+            master: { ...sRef.current.master, preset: pf.master as MasterPreset, matched: pf.masterMatched, before: null, after: null, busy: false, compare: 'after' },
+          }
+        : {}
+      const patch: Partial<StudioState> = {
+        ...prefPatch,
+        keyShift: clamp(song.settings.keyShift ?? 0, -7, 7),
+        librarySongId: id,
+        duet: { on: false, style: song.settings.duet?.style ?? 'section', parts: song.settings.duet?.parts ?? [] },
+      }
+      sRef.current = { ...sRef.current, ...patch }
+      set(patch)
+      if (pf) {
+        if (Math.abs((pf.speed ?? 1) - sRef.current.speed) > 1e-3) {
+          sRef.current = { ...sRef.current, speed: pf.speed }
+          set({ speed: pf.speed })
+          await playerRef.current?.setSpeed(pf.speed)
+        }
+        if (pf.duetOn && engine.realHasGuideVocal()) {
+          // 화면 상태가 아직 갱신 전일 수 있어서 엔진 값으로 맞춰 두고 켠다
+          sRef.current = { ...sRef.current, guideAvailable: true }
+          toggleDuet(true)
+        }
+      }
       const want = song.settings.mrOffsetMs
       // 화면 상태는 아직 갱신 전일 수 있어서 엔진에서 직접 읽는다
       const al = (engine.realSong() as { mrAlign?: { offset: number } | null }).mrAlign
@@ -1294,17 +1347,34 @@ export function createActions(env: ActionEnv) {
     setPitchModel: (v: PitchModel) => set((p) => ({ analysis: { ...p.analysis, pitchModel: v } })),
     setCrepeModel: (v: CrepeModel) => set((p) => ({ analysis: { ...p.analysis, crepeModel: v } })),
     nudgeNoteFile: async (sec: number) => {
+      const bak = await engine.realBackupEdits()
       engine.realNudgeNoteFile(sec)
       await analyze(false, { useEdits: false })
+      if (bak) notify('노트 파일을 옮겨서 편집한 노트 대신 파일 노트를 보여 줘요. 편집본은 보관돼서 분석 탭에서 되살릴 수 있어요.')
     },
     autoAlignNoteFile: async () => {
+      const bak = await engine.realBackupEdits()
       engine.realAutoAlignNoteFile()
       await analyze(false, { useEdits: false })
+      if (bak) notify('노트 파일을 맞춰서 편집한 노트 대신 파일 노트를 보여 줘요. 편집본은 보관돼서 분석 탭에서 되살릴 수 있어요.')
     },
     discardEdits: async () => {
+      await engine.realBackupEdits()
       await engine.realDiscardEdits()
       await analyze(false, { useEdits: false })
-      notify('직접 편집한 노트를 지우고 자동 분석 결과로 되돌렸어요.')
+      notify('편집한 노트를 버리고 자동 분석 결과로 바꿨어요. 마음이 바뀌면 분석 탭에서 되살릴 수 있어요.')
+    },
+    /** 다시 분석 — 편집한 노트를 지킬지(keep) 자동 분석 결과로 바꿀지 */
+    reanalyze: async (keep: boolean) => {
+      if (keep) return void (await analyze(false, { useEdits: true }))
+      await engine.realBackupEdits()
+      await analyze(false, { useEdits: false })
+      if (sRef.current.analysis.status === 'done') notify('자동 분석 결과로 바꿨어요. 편집한 노트는 보관돼서 분석 탭에서 되살릴 수 있어요.')
+    },
+    restoreEdits: async () => {
+      if (!(await engine.realRestoreEditBackup())) return notify('보관한 편집본이 없어요.')
+      await analyze(false, { useEdits: true })
+      notify('보관해 둔 편집한 노트를 되살렸어요.')
     },
     resetToDemo: () => {
       pause()
@@ -1389,6 +1459,8 @@ export function createActions(env: ActionEnv) {
     removeTake,
     setFx,
     setFxPreset,
+    setTune,
+    usePresetTune,
     setFxCompare,
     exportMix,
     refreshMaster,

@@ -1336,7 +1336,7 @@ function TuneBlock() {
         <span className="text-xs font-semibold">튜닝 (음정 다듬기)</span>
         <span className="text-[11px] text-muted-foreground">{lv === 0 ? '끔' : `${lv}`}</span>
       </div>
-      <Slider className="mt-2.5" value={[lv]} min={0} max={100} step={1} aria-label="튜닝 세기" onValueChange={(v) => a.setFx(tuneFromLevel(Array.isArray(v) ? v[0] : (v as number)), s.fxPreset)} />
+      <Slider className="mt-2.5" value={[lv]} min={0} max={100} step={1} aria-label="튜닝 세기" onValueChange={(v) => a.setTune(tuneFromLevel(Array.isArray(v) ? v[0] : (v as number)))} />
       <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
         <span>끔</span>
         <span>자연스럽게</span>
@@ -1344,6 +1344,14 @@ function TuneBlock() {
         <span>오토튠</span>
       </div>
       <p className="mt-1.5 text-[11px] text-muted-foreground">{desc}</p>
+      {s.tuneTouched ? (
+        <p className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          직접 맞춘 튜닝이라 효과 프리셋을 바꿔도 그대로예요.
+          <button type="button" className="shrink-0 text-voice hover:underline" onClick={a.usePresetTune}>
+            프리셋 튜닝 쓰기
+          </button>
+        </p>
+      ) : null}
 
       {noteMode ? (
         <div className="mt-2.5 space-y-2">
@@ -1352,14 +1360,14 @@ function TuneBlock() {
               틀린 곳만 고치기
               <span className="block text-[10px] text-muted-foreground">잘 부른 음(25센트 안쪽)은 손대지 않아서 더 자연스러워요</span>
             </span>
-            <Switch checked={fx.tuneOnlyOff} onCheckedChange={(v) => a.setFx({ tuneOnlyOff: !!v }, s.fxPreset)} aria-label="틀린 곳만 고치기" />
+            <Switch checked={fx.tuneOnlyOff} onCheckedChange={(v) => a.setTune({ tuneOnlyOff: !!v })} aria-label="틀린 곳만 고치기" />
           </label>
           <label className="flex items-center justify-between gap-3 text-xs">
             <span>
               긴 음 처짐 펴기
               <span className="block text-[10px] text-muted-foreground">길게 끄는 음 끝이 처지거나 뜨는 걸 평평하게 (떨림은 그대로)</span>
             </span>
-            <Switch checked={fx.tuneFlatten} onCheckedChange={(v) => a.setFx({ tuneFlatten: !!v }, s.fxPreset)} aria-label="긴 음 처짐 펴기" />
+            <Switch checked={fx.tuneFlatten} onCheckedChange={(v) => a.setTune({ tuneFlatten: !!v })} aria-label="긴 음 처짐 펴기" />
           </label>
         </div>
       ) : null}

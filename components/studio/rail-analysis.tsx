@@ -1,8 +1,10 @@
 'use client'
 
 import { AlertTriangle, Download, FileText, Loader2, PencilLine, RefreshCw, Wand2, X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import * as engine from '@/lib/engine'
 import { METHOD_LABEL, realSepDiag, realSeparatedWav } from '@/lib/engine'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
@@ -126,10 +128,10 @@ export function RailAnalysis() {
             <Switch id="autofill" checked={an.autofill} onCheckedChange={(v) => a.setAutofill(!!v)} />
           </div>
         ) : null}
-        <Button className="mt-3 w-full" variant="secondary" disabled={running} onClick={() => void a.analyze(false)}>
+        <ReanalyzeButton className="mt-3 w-full" variant="secondary" disabled={running}>
           {running ? <Loader2 className="animate-spin" /> : <RefreshCw />}
           {running ? '분석 중…' : '이 설정으로 다시 분석'}
-        </Button>
+        </ReanalyzeButton>
         {running ? <p className="mt-2 text-[11px] text-voice">{an.stage}</p> : null}
         {running ? (
           <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(an.ratio * 100)} aria-valuemin={0} aria-valuemax={100}>
@@ -182,9 +184,9 @@ export function RailAnalysis() {
                 {al.status === 'running' ? '정렬 중…' : '자동 정렬'}
               </Button>
               {s.project.real ? (
-                <Button variant="secondary" disabled={running} onClick={() => void a.analyze(false)}>
+                <ReanalyzeButton variant="secondary" disabled={running}>
                   보컬만 다시 분석
-                </Button>
+                </ReanalyzeButton>
               ) : null}
             </div>
           </>
@@ -244,6 +246,81 @@ function Histogram() {
   )
 }
 
+/**
+ * 다시 분석 버튼 — 직접 편집한 노트가 있으면 한 번 묻는다:
+ * 편집한 노트를 지킬지, 자동 분석 결과로 바꿀지 (바꿔도 편집본은 보관돼 되살릴 수 있다)
+ */
+function ReanalyzeButton({ children, className, variant, disabled }: { children: ReactNode; className?: string; variant?: 'secondary' | 'default'; disabled?: boolean }) {
+  const { s, a } = useStudio()
+  const [open, setOpen] = useState(false)
+  if (!s.analysis.info?.usingEdits)
+    return (
+      <Button className={className} variant={variant} disabled={disabled} onClick={() => void a.reanalyze(false)}>
+        {children}
+      </Button>
+    )
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={<Button className={className} variant={variant} disabled={disabled} />}>{children}</PopoverTrigger>
+      <PopoverContent align="end" className="w-80">
+        <p className="text-sm font-semibold">직접 편집한 노트가 있어요</p>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          다시 분석하면서 편집한 노트를 그대로 쓸지, 새 자동 분석 결과로 바꿀지 골라 주세요. 바꿔도 지금 편집본은 보관돼서 나중에 되살릴 수 있어요.
+        </p>
+        <div className="grid gap-2">
+          <Button
+            size="sm"
+            autoFocus
+            onClick={() => {
+              setOpen(false)
+              void a.reanalyze(true)
+            }}
+          >
+            편집한 노트 그대로 두고 다시 분석
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setOpen(false)
+              void a.reanalyze(false)
+            }}
+          >
+            자동 분석 결과로 바꾸기
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** 보관해 둔 편집본이 있으면 되살리기 */
+function EditBackupRow() {
+  const { s, a } = useStudio()
+  const [has, setHas] = useState(false)
+  const info = s.analysis.info
+  useEffect(() => {
+    let alive = true
+    if (!s.project.real || info?.usingEdits) {
+      setHas(false)
+      return
+    }
+    void engine.realHasEditBackup().then((v) => alive && setHas(v))
+    return () => {
+      alive = false
+    }
+  }, [info, s.project.real])
+  if (!has) return null
+  return (
+    <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+      <span className="text-muted-foreground">예전에 편집한 노트가 보관돼 있어요</span>
+      <Button variant="secondary" size="xs" onClick={() => void a.restoreEdits()}>
+        되살리기
+      </Button>
+    </div>
+  )
+}
+
 function MethodRow() {
   const { s, a } = useStudio()
   const info = s.analysis.info!
@@ -254,6 +331,7 @@ function MethodRow() {
         <span className="text-muted-foreground">분석 방식</span>
         <span className={`text-right font-medium ${good ? 'text-voice' : 'text-caution'}`}>{METHOD_LABEL[info.method]}</span>
       </div>
+      <EditBackupRow />
       {info.usingEdits ? (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-voice/40 bg-voice/10 px-3 py-2 text-xs">
           <span className="flex items-center gap-1.5 text-voice">
@@ -423,10 +501,10 @@ function SeparationSection() {
       </div>
       <p className={`mt-2 rounded-lg p-2.5 text-[11px] leading-relaxed ${sep ? 'bg-voice/10 text-voice' : 'bg-muted/50 text-muted-foreground'}`}>{status}</p>
       {!demo && !hasVocalFile && an.separate && !sep ? (
-        <Button className="mt-2 w-full" disabled={running} onClick={() => void a.analyze(false)}>
+        <ReanalyzeButton className="mt-2 w-full" disabled={running}>
           {running ? <Loader2 className="animate-spin" /> : null}
           {running ? an.stage : '보컬 분리하고 다시 분석'}
-        </Button>
+        </ReanalyzeButton>
       ) : null}
       {!demo && !hasVocalFile ? <GpuInfo /> : null}
       {!demo && !hasVocalFile && sep ? <SeparatedDownload title={s.project.title} /> : null}

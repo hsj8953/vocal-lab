@@ -1816,6 +1816,10 @@ export const realNudgeNoteFile = (sec: number) => real.nudgeNoteFile(sec)
 export const realAutoAlignNoteFile = () => real.autoAlignNoteFile()
 export const realSaveEdits = (notes: Note[]) => real.saveEdits(notes)
 export const realDiscardEdits = () => real.discardEdits()
+/** 편집본 보관·되살리기 */
+export const realBackupEdits = (): Promise<boolean> => real.backupEdits()
+export const realHasEditBackup = (): Promise<boolean> => real.hasEditBackup()
+export const realRestoreEditBackup = (): Promise<boolean> => real.restoreEditBackup()
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const realSaveLyrics = (l: any) => real.saveLyrics(l)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

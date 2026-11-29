@@ -162,6 +162,8 @@ export interface StudioState {
   fx: FxParams
   /** 효과 프리셋 id (직접 바꾸면 'custom') */
   fxPreset: string
+  /** 튜닝을 직접 맞췄나 — 그러면 프리셋을 바꿔도 튜닝은 그대로 */
+  tuneTouched: boolean
   /** 튜닝 전/후 비교: 지금 들리는 쪽 */
   fxCompare: 'tuned' | 'raw'
   /** 튜닝이 고친 곳 (곡 시간) */
@@ -324,6 +326,7 @@ export function createInitialState(): StudioState {
     loop: null,
     fx: FX_OFF,
     fxPreset: 'raw',
+    tuneTouched: false,
     fxCompare: 'tuned',
     tuneSpots: [],
     duet: { on: false, style: 'section', parts: [] },
