@@ -1531,7 +1531,7 @@ export async function startMic(opts: MicOptions = {}): Promise<MicResult> {
         let peak = 0
         for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]))
         const { hz, clarity, level } = detectPitch(buf, ctx.sampleRate)
-        const midi = spike(hz > 0 ? hzToMidi(hz) : null)
+        const midi = spike(hz > 0 ? hzToMidi(hz) : null, clarity, level)
         emit({ time: performance.now() / 1000, hz: midi === null ? null : midiToHz(midi), midi, clarity, level, peak })
       }, 20)
       mic = { stream, ctx, node: inGain, inGain, mon, monRev, timer }
@@ -1565,7 +1565,11 @@ export function makeSpikeFilter(jump = 2.5) {
     if (recent.length > 3) recent.shift()
     return [...recent].sort((a, b) => a - b)[Math.floor(recent.length / 2)]
   }
-  return (m: number | null): number | null => {
+  /**
+   * clarity·level을 주면: 쉬었다가 새로 낸 소리가 크고 또렷하면 1번만 잡혀도 바로 인정 (짧게 끊는 소리용),
+   * 크게 뛴 음도 또렷하면 2번이면 인정. 흐릿한 소리는 예전처럼 확인을 거친다.
+   */
+  return (m: number | null, clarity = 0, level = 0): number | null => {
     if (m === null) {
       prev = null
       pend = []
@@ -1575,7 +1579,12 @@ export function makeSpikeFilter(jump = 2.5) {
     if (prev !== null && Math.abs(m - prev) <= jump) return accept(m)
     pend.push(m)
     if (pend.length > 4) pend.shift()
-    const need = prev === null ? 2 : 3
+    const clear = clarity >= 0.85 && level >= 0.025
+    if (prev === null && clear) {
+      recent = []
+      return accept(m)
+    }
+    const need = prev === null ? 2 : clear ? 2 : 3
     const tail = pend.slice(-need)
     if (tail.length === need && Math.max(...tail) - Math.min(...tail) <= 1) {
       recent = []
